@@ -1,0 +1,12 @@
+{
+  "log_dir": "/var/lib/safe/logs",
+  "report_dir": "/var/lib/safe/reports",
+  "llm_url": "http://127.0.0.1:8080",
+  "llm_model": "exaone-4.0-1.2b",
+  "llm_timeout_sec": 180,
+  "llm_max_tokens": 200,
+  "llm_temperature": 0.2,
+  "llm_retries": 3,
+  "api_host": "0.0.0.0",
+  "api_port": 8000
+}
