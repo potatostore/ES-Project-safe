@@ -1,6 +1,6 @@
 CC = $(CROSS_COMPILE)gcc
 LD = $(CROSS_COMPILE)ld
-KDIR = /home/yeop/linux
+KDIR ?= /home/potatostore/linux
 PWD = $(CURDIR)
 
 obj-m = servo.o

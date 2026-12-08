@@ -1,6 +1,6 @@
 CC := $(CROSS_COMPILE)gcc
 
-CFLAGS = 
+CFLAGS =
 LDFLAGS = -static
 
 all: buzzertest
@@ -12,4 +12,4 @@ buzzertest.o: buzzertest.c
 	$(CC) $(CFLAGS) -o buzzertest.o -c buzzertest.c
 
 clean:
-	rm buzzertest.o buzzertest
+	rm -f buzzertest.o buzzertest
