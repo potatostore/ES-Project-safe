@@ -1,0 +1,16 @@
+# /etc/systemd/system/safe-llm.service
+# 통계·요약·질문 JSON API (같은 Wi-Fi의 휴대폰·PC·앱에서 http://파이주소:8000/api/... 로 호출)
+[Unit]
+Description=safe_llm JSON API
+After=network.target llama-server.service
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/ES-Project-safe/app/llm
+Environment=SAFE_LLM_CONFIG=/home/pi/ES-Project-safe/app/llm/config.json
+ExecStart=/usr/bin/python3 -m safe_llm serve
+Nice=5
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
