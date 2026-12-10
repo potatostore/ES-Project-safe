@@ -4,6 +4,8 @@
 #include <linux/fs.h>
 #include <linux/init.h>
 #include <linux/interrupt.h>
+#include <linux/irq.h>
+#include <linux/irqdomain.h>
 #include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -42,16 +44,17 @@
 static int major;
 static struct class *cls;
 
-/* Mapped irq num */
-static int gpio_virq = -1;
+/* 핀 세 개: 0 = CLK, 1 = DT, 2 = SW */
+#define NUM_PINS 3
+static const int enc_gpio[NUM_PINS] = { CLK_GPIO, DT_GPIO, SW_GPIO };
+
+/* 핀마다 받은 인터럽트 번호. -1 = 아직 없음 */
+static int enc_virq[NUM_PINS] = { -1, -1, -1 };
 
 /* Covers GPIO pin 5, 6, 13 */
 static volatile uint32_t *gpsel0;   /* GPIO5, GPIO6의 모드 */
 static volatile uint32_t *gpsel1;   /* GPIO13의 모드 */
 static volatile uint32_t *gplev0;   /* 핀의 현재 값 */
-static volatile uint32_t *gpeds0;
-static volatile uint32_t *gpren0;   /* 상승 에지 감지 */
-static volatile uint32_t *gpfen0;   /* 하강 에지 감지 */
 
 /* Encoder event wait queue: 값 = 링 버퍼에 쌓인 이벤트 수 */
 static struct semaphore my_semaphore;
@@ -185,69 +188,97 @@ static void switch_changed(int sw) {
     sw_changed = now;
 }
 
+/*
+ * 핀 하나에 인터럽트 하나. dev에는 enc_gpio[idx]의 주소가 들어 있어서 어느 핀인지 바로 안다.
+ * 이벤트 비트(GPEDS) 지우기는 pinctrl 드라이버가 이 핸들러를 부르기 전에 해 준다.
+ * GPIO 0~27의 핀 인터럽트는 한 뱅크 핸들러가 차례로 부르므로 이 핸들러끼리 겹쳐 돌지 않는다.
+ */
 static irqreturn_t encoder_irq_handler(int irq, void *dev) {
-    uint32_t events, levels;
+    int idx = (const int *)dev - enc_gpio;
+    uint32_t levels = *gplev0;   /* 지금 세 핀의 값 */
 
-    /* GPIO5, GPIO6, GPIO13에서 생긴 이벤트만 본다 */
-    events = *gpeds0 & ((0x1 << CLK_GPIO) | (0x1 << DT_GPIO) | (0x1 << SW_GPIO));
-    if (!events)
-        return IRQ_NONE;    /* 우리 핀이 아니다 (같은 선을 쓰는 다른 드라이버의 것) */
-
-    /*
-     * clear event status to prevent this handler
-     * from being called again. bit is cleared by writing a '1'
-     * to the relevant bit
-     */
-    *gpeds0 = events;
-
-    /* 이벤트를 지운 다음에 핀 값을 읽는다. 그 뒤에 또 바뀌면 핸들러가 다시 불린다 */
-    levels = *gplev0;
-
-    if (events & ((0x1 << CLK_GPIO) | (0x1 << DT_GPIO)))
-        rotation_changed((levels >> CLK_GPIO) & 0x1, (levels >> DT_GPIO) & 0x1);
-    if (events & (0x1 << SW_GPIO))
+    if (idx == 2)
         switch_changed((levels >> SW_GPIO) & 0x1);
+    else
+        rotation_changed((levels >> CLK_GPIO) & 0x1, (levels >> DT_GPIO) & 0x1);
 
     return IRQ_HANDLED;
 }
 
-static int register_handler_gpio(irqreturn_t (*handler)(int, void *), char *handler_name) {
-    int ret, virq;
-    struct device_node *gpio_node;
+/*
+ * GPIO 핀 하나의 인터럽트 번호를 받는다.
+ *
+ * 예전 방식(of_irq_get(gpio 노드, 0) = GPIO 0~27이 같이 쓰는 뱅크 인터럽트)은
+ * pinctrl-bcm2835 드라이버가 체인 핸들러로 이미 쓰고 있어서 request_irq가 -EINVAL을 돌려준다.
+ * (insmod의 "Invalid parameters"가 이것)
+ * 그래서 pinctrl이 핀마다 나눠 주는 인터럽트를 받는다.
+ * 디바이스 트리에서 interrupts = <핀번호 타입>으로 쓰는 것과 같은 방법이다.
+ * 타입(양쪽 에지 등)을 주면 pinctrl이 GPREN/GPFEN도 알아서 켜고 끈다.
+ */
+static int map_gpio_irq(int pin, unsigned int type) {
+    struct device_node *np;
+    struct irq_fwspec fwspec = { 0 };
+    int virq;
 
-    gpio_node = of_find_compatible_node(NULL, NULL, GPIO_INTC_NAME);
-    if (!gpio_node) {
+    np = of_find_compatible_node(NULL, NULL, GPIO_INTC_NAME);
+    if (!np) {
         pr_err("failed to find %s node!\n", GPIO_INTC_NAME);
         return -ENODEV;
     }
 
-    virq = of_irq_get(gpio_node, 0);
+    fwspec.fwnode = of_fwnode_handle(np);
+    fwspec.param_count = 2;
+    fwspec.param[0] = pin;      /* GPIO 번호 */
+    fwspec.param[1] = type;     /* IRQ_TYPE_EDGE_BOTH 등 */
+
+    virq = irq_create_fwspec_mapping(&fwspec);
+    of_node_put(np);
+
     if (virq <= 0) {
-        pr_err("failed to map GPIO Bank 0 irq\n");
-        return -EINVAL;
-    } else {
-        pr_info("GPIO Bank 0 virq mapped to: %d\n", virq);
-    }
-
-    /*
-     * IRQF_SHARED: GPIO 0~27은 인터럽트 선 하나를 같이 쓴다.
-     * 버튼 드라이버도 같은 선에 핸들러를 등록하므로 둘 다 이 플래그가 필요하다.
-     */
-    ret = request_irq(virq, handler, IRQF_SHARED, handler_name, &my_semaphore);
-    if (ret) {
-        pr_err("Error %d register irq %d\n", ret, virq);
+        pr_err("GPIO%d: failed to map irq\n", pin);
         return -EINVAL;
     }
-
+    pr_info("GPIO%d mapped to virq %d\n", pin, virq);
     return virq;
 }
 
-static void unregister_handler_gpio(int virq) {
-    /* GPIO IRQ disable */
-    free_irq(virq, &my_semaphore);
+static void free_encoder_irqs(void) {
+    int i;
+
+    for (i = 0; i < NUM_PINS; i++) {
+        if (enc_virq[i] > 0)
+            free_irq(enc_virq[i], (void *)&enc_gpio[i]);
+        enc_virq[i] = -1;
+    }
+}
+
+/* 세 핀 모두 상승 에지와 하강 에지를 둘 다 받는다 */
+static int request_encoder_irqs(void) {
+    static const char *names[NUM_PINS] = { "encoder_clk", "encoder_dt", "encoder_sw" };
+    int i, virq, ret;
+
+    for (i = 0; i < NUM_PINS; i++) {
+        virq = map_gpio_irq(enc_gpio[i], IRQ_TYPE_EDGE_BOTH);
+        if (virq < 0) {
+            free_encoder_irqs();
+            return virq;
+        }
+
+        ret = request_irq(virq, encoder_irq_handler, IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
+                          names[i], (void *)&enc_gpio[i]);
+        if (ret) {
+            pr_err("Error %d register irq %d (GPIO%d)\n", ret, virq, enc_gpio[i]);
+            free_encoder_irqs();
+            return ret;
+        }
+        enc_virq[i] = virq;
+    }
+    return 0;
 }
 
 static int __init encoder_init(void) {
+    int ret;
+
     /* device file creation code */
     major = register_chrdev(0, DEVICE_NAME, &encoder_fops);
     if (major < 0) {
@@ -265,17 +296,11 @@ static int __init encoder_init(void) {
     gpsel0 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x00, 4);
     gpsel1 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x04, 4);
     gplev0 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x34, 4);
-    gpeds0 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x40, 4);
-    gpren0 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x4C, 4);
-    gpfen0 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x58, 4);
 
     /* GPIO5, GPIO6, GPIO13 set to INPUT */
     *gpsel0 = (*gpsel0) & ~(0x7 << 15);
     *gpsel0 = (*gpsel0) & ~(0x7 << 18);
     *gpsel1 = (*gpsel1) & ~(0x7 << 9);
-
-    /* GPEDS5, GPEDS6, GPEDS13 clear events */
-    *gpeds0 = (0x1 << CLK_GPIO) | (0x1 << DT_GPIO) | (0x1 << SW_GPIO);
 
     /* IRQ wait queue init */
     sema_init(&my_semaphore, 0);
@@ -284,17 +309,14 @@ static int __init encoder_init(void) {
     sw_down = !((*gplev0 >> SW_GPIO) & 0x1);
     sw_changed = jiffies - msecs_to_jiffies(SW_DEBOUNCE_MS);
 
-    /* GPIO IRQ register handler */
-    gpio_virq = register_handler_gpio(encoder_irq_handler, "encoder_irq");
-    if (gpio_virq < 0) {
-        pr_err("module cannot be initialized");
+    /* GPIO IRQ register handler (핀마다 하나, 에지 감지는 pinctrl이 켠다) */
+    ret = request_encoder_irqs();
+    if (ret) {
+        pr_err("module cannot be initialized (%d)\n", ret);
 
         iounmap(gpsel0);
         iounmap(gpsel1);
         iounmap(gplev0);
-        iounmap(gpeds0);
-        iounmap(gpren0);
-        iounmap(gpfen0);
 
         /* device release code */
         device_destroy(cls, MKDEV(major, 0));
@@ -302,23 +324,15 @@ static int __init encoder_init(void) {
 
         /* unregister the device */
         unregister_chrdev(major, DEVICE_NAME);
-        return -EINVAL;
+        return ret;
     }
-
-    /* 세 핀 모두 상승 에지와 하강 에지를 둘 다 감지한다 */
-    *gpren0 |= (0x1 << CLK_GPIO) | (0x1 << DT_GPIO) | (0x1 << SW_GPIO);
-    *gpfen0 |= (0x1 << CLK_GPIO) | (0x1 << DT_GPIO) | (0x1 << SW_GPIO);
 
     return 0;
 }
 
 static void __exit encoder_exit(void) {
-    /* 에지 감지를 끈다 */
-    *gpren0 &= ~((0x1 << CLK_GPIO) | (0x1 << DT_GPIO) | (0x1 << SW_GPIO));
-    *gpfen0 &= ~((0x1 << CLK_GPIO) | (0x1 << DT_GPIO) | (0x1 << SW_GPIO));
-
-    /* unregister virq and handler */
-    unregister_handler_gpio(gpio_virq);
+    /* 인터럽트를 돌려준다. 에지 감지는 pinctrl이 끈다 */
+    free_encoder_irqs();
 
     /* device release code */
     device_destroy(cls, MKDEV(major, 0));
@@ -331,9 +345,6 @@ static void __exit encoder_exit(void) {
     iounmap(gpsel0);
     iounmap(gpsel1);
     iounmap(gplev0);
-    iounmap(gpeds0);
-    iounmap(gpren0);
-    iounmap(gpfen0);
 }
 
 module_init(encoder_init);
