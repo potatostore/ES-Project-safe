@@ -1,10 +1,10 @@
 # 수학 퍼즐 간식 금고 (ES-Project-safe)
 
-5살 아이가 수학 문제 4개를 풀면 비밀번호 4자리가 완성되어 간식 금고가 열리고, 부모는 그 기록을 웹에서 통계와 LLM 요약으로 보는 라즈베리 파이 4B 프로젝트예요.
+5살 아이가 수학 문제 4개를 풀면 비밀번호 4자리가 완성되어 간식 금고가 열리고, 부모는 그 기록을 웹에서 통계와 LLM 요약으로 보는 라즈베리 파이 4B 프로젝트임.
 
-- 하드웨어는 전부 직접 만든 **리눅스 커널 모듈(/dev 장치)**로 감쌌어요.
-- 게임은 그 위에서 도는 **C 프로그램(safe_game)**이에요.
-- 기록 분석은 **Python(safe_llm) + 파이 안에서 도는 LLM(EXAONE 4.0 1.2B)**이 맡아요. 인터넷 없이 동작해서 아이 기록이 밖으로 나가지 않아요.
+- 하드웨어는 전부 직접 만든 **리눅스 커널 모듈(/dev 장치)**로 감쌈.
+- 게임은 그 위에서 도는 **C 프로그램(safe_game)**임.
+- 기록 분석은 **Python(safe_llm) + 파이 안에서 도는 LLM(EXAONE 4.0 1.2B)**이 맡음. 인터넷 없이 동작해서 아이 기록이 밖으로 나가지 않음.
 
 칸반: https://github.com/users/potatostore/projects/6
 
@@ -38,25 +38,25 @@
 
 ### 주요 기능
 
-- **난이도 3단계:** EASY(덧셈, LCD에 숫자 대신 칸 개수로 표시), NORMAL(덧셈·뺄셈), HARD(수열). 정답은 항상 1~9예요.
+- **난이도 3단계:** EASY(덧셈, LCD에 숫자 대신 칸 개수로 표시), NORMAL(덧셈·뺄셈), HARD(수열). 정답은 항상 1~9임.
 - **실패 없는 힌트:**
-  - 틀리면 정답과의 거리만큼 LED가 켜져요(거리 LED 8개).
-  - 같은 문제를 3번째 틀리면 노랑 LED와 도트 매트릭스 화살표(위로·아래로)가 나와요.
+  - 틀리면 정답과의 거리만큼 LED가 켜짐(거리 LED 8개).
+  - 같은 문제를 3번째 틀리면 노랑 LED와 도트 매트릭스 화살표(위로·아래로)가 나옴.
 - **열림 연출:** 잠금 표시등 꺼짐 → 잠금 해제(서보) → 바람개비 3초 + 멜로디 → 매트릭스 하트.
-- **기록:** 판 시작, 답 제출, 판 끝마다 JSON 한 줄씩 저장해요(`app/llm/LOG_FORMAT.md`).
+- **기록:** 판 시작, 답 제출, 판 끝마다 JSON 한 줄씩 저장함(`app/llm/LOG_FORMAT.md`).
 - **부모 웹:** 오늘·이번 주 통계 표와 그래프, LLM 요약 문장, "요즘 뺄셈은 어때?" 같은 질문에 답하기.
 
 ### 이 프로젝트에서 보여 주는 것
 
-1. **커널 드라이버:** GPIO 레지스터를 ioremap으로 직접 다루는 모듈 8개(장치 파일 9개)예요.
+1. **커널 드라이버:** GPIO 레지스터를 ioremap으로 직접 다루는 모듈 8개(장치 파일 9개).
    - 버튼·엔코더: 인터럽트 + 링 버퍼 + 블로킹 read
    - 도트 매트릭스: hrtimer로 1ms마다 한 줄씩 스캔
    - 7세그·LED: ioctl, write
 2. **멀티스레드 게임:**
    - 입력 스레드 → 이벤트 큐(mutex + 조건 변수) → 상태 머신
-   - 부저는 소리 스레드에서 따로 울려요.
-   - 하드웨어 없이 콘솔로도 똑같이 돌아가요(`--sim`).
-3. **온디바이스 LLM:** 숫자는 코드가 계산하고, LLM은 문장만 써요. 문장마다 숫자·단어를 검사해서 틀리면 다시 쓰게 하고, 그래도 안 되면 정해진 문장으로 바꿔요.
+   - 부저는 소리 스레드에서 따로 울림.
+   - 하드웨어 없이 콘솔로도 똑같이 돌아감(`--sim`).
+3. **온디바이스 LLM:** 숫자는 코드가 계산하고, LLM은 문장만 씀. 문장마다 숫자·단어를 검사해서 틀리면 다시 쓰게 하고, 그래도 안 되면 정해진 문장으로 바꿈.
 
 ---
 
@@ -79,9 +79,9 @@
 
 공통 규칙:
 
-- 문제를 푸는 중 **90초 동안 입력이 없으면** 대기로 돌아가요. 금고는 잠긴 그대로예요(기록: timeout).
+- 문제를 푸는 중 **90초 동안 입력이 없으면** 대기로 돌아감. 금고는 잠긴 그대로임(기록: timeout).
 - **어른 버튼 1번:** 대기 중이면 난이도 변경(EASY → NORMAL → HARD), 열림 상태면 다시 잠금.
-- **어른 버튼 2초 안에 3번:** 비상 열림(기록: emergency). 버튼 드라이버가 누른 순간만 알려 줘서 길게 누르기 대신 이 방식을 써요.
+- **어른 버튼 2초 안에 3번:** 비상 열림(기록: emergency). 버튼 드라이버가 누른 순간만 알려 줘서 길게 누르기 대신 이 방식을 씀.
 
 ---
 
@@ -136,13 +136,13 @@
 
 ### 배선 주의
 
-- 위쪽 레일 + 는 **3.3V**, 아래쪽 레일 + 는 **5V**예요. GPIO에 들어가는 신호(엔코더 + 핀, 풀업 저항)는 반드시 **3.3V**에 연결해요.
-- `/boot/firmware/config.txt`에서 **SPI와 I2C를 켜지 않아요.** GPIO 2·3·7~11을 일반 핀으로 써요.
-- **엔코더 SW:** SW 열에 10kΩ(반대쪽 3.3V) + 104 콘덴서(반대쪽 GND)를 꽂아요. 저항을 GND에 연결하면 푸시가 인식되지 않아요.
-- **LCD:** RW는 GND에 고정해요. 두 LCD는 RS·D4~D7·전원을 공유하고 E만 따로 써요.
-- **부저:** 4N35 5번 핀 → 5V, 4번 핀 → 1kΩ → NPN 베이스, NPN 컬렉터 → 부저 −, 이미터 → GND로 연결하면 소리가 커져요.
-- **브레드보드 레일:** 가운데가 끊긴 레일이면 양쪽 끝에 모두 전원을 넣어요. 안 그러면 7세그가 흐리게 나와요.
-- 서보나 모터가 돌 때 파이가 재부팅되면 5V 레일을 별도 5V 어댑터로 바꾸고 GND만 공통으로 둬요.
+- 위쪽 레일 + 는 **3.3V**, 아래쪽 레일 + 는 **5V**임. GPIO에 들어가는 신호(엔코더 + 핀, 풀업 저항)는 반드시 **3.3V**에 연결함.
+- `/boot/firmware/config.txt`에서 **SPI와 I2C를 켜지 않음.** GPIO 2·3·7~11을 일반 핀으로 씀.
+- **엔코더 SW:** SW 열에 10kΩ(반대쪽 3.3V) + 104 콘덴서(반대쪽 GND)를 꽂음. 저항을 GND에 연결하면 푸시가 인식되지 않음.
+- **LCD:** RW는 GND에 고정함. 두 LCD는 RS·D4~D7·전원을 공유하고 E만 따로 씀.
+- **부저:** 4N35 5번 핀 → 5V, 4번 핀 → 1kΩ → NPN 베이스, NPN 컬렉터 → 부저 −, 이미터 → GND로 연결하면 소리가 커짐.
+- **브레드보드 레일:** 가운데가 끊긴 레일이면 양쪽 끝에 모두 전원을 넣음. 안 그러면 7세그가 흐리게 나옴.
+- 서보나 모터가 돌 때 파이가 재부팅되면 5V 레일을 별도 5V 어댑터로 바꾸고 GND만 공통으로 둠.
 
 ---
 
@@ -190,11 +190,11 @@ ES-Project-safe/
                            하드웨어
 ```
 
-게임과 LLM 쪽은 **기록 파일로만** 이어져 있어요. LLM이 느리거나 꺼져도 게임은 영향을 받지 않아요.
+게임과 LLM 쪽은 **기록 파일로만** 이어져 있음. LLM이 느리거나 꺼져도 게임은 영향을 받지 않음.
 
 ### 커널 모듈 인터페이스
 
-ioctl 번호는 헤더 없이 드라이버와 사용하는 쪽(테스트·게임)에 같은 값으로 정의해요. 모듈을 올리면 dmesg에 번호를 찍어요.
+ioctl 번호는 헤더 없이 드라이버와 사용하는 쪽(테스트·게임)에 같은 값으로 정의함. 모듈을 올리면 dmesg에 번호를 찍음.
 
 | 장치 | 쓰는 방법 | ioctl (번호) |
 |---|---|---|
@@ -229,14 +229,14 @@ cd ~
 git clone https://github.com/potatostore/ES-Project-safe.git
 ```
 
-목록에 와이파이가 안 나오면 `sudo raspi-config` → Localisation Options → WLAN Country에서 KR을 고르고, `sudo rfkill unblock wifi`를 실행해요.
+목록에 와이파이가 안 나오면 `sudo raspi-config` → Localisation Options → WLAN Country에서 KR을 고르고, `sudo rfkill unblock wifi`를 실행함.
 
 ### 5-2. 커널 소스 (모듈 빌드용)
 
-모듈 Makefile은 `KDIR`이 가리키는 커널 소스로 빌드해요. 지금 돌고 있는 커널(`uname -r`)과 버전이 같아야 해요.
+모듈 Makefile은 `KDIR`이 가리키는 커널 소스로 빌드함. 지금 돌고 있는 커널(`uname -r`)과 버전이 같아야 함.
 
 - **팀 기본값:** `KDIR ?= /home/potatostore/linux` (라즈베리 파이 커널 소스를 받아 둔 위치)
-- **다른 방법:** 파이 OS의 커널 헤더 패키지를 설치하고 `KDIR=/lib/modules/$(uname -r)/build`로 빌드해요. 패키지 이름은 OS 버전마다 달라요(예: 64비트 Bookworm은 linux-headers-rpi-v8).
+- **다른 방법:** 파이 OS의 커널 헤더 패키지를 설치하고 `KDIR=/lib/modules/$(uname -r)/build`로 빌드함. 패키지 이름은 OS 버전마다 다름(예: 64비트 Bookworm은 linux-headers-rpi-v8).
 
 ### 5-3. 기록 폴더
 
@@ -271,7 +271,7 @@ ls -l /dev/shift595 /dev/safe_led /dev/lcd0 /dev/lcd1 /dev/matrix /dev/buzzer /d
 dmesg | tail -40
 ```
 
-장치 파일 9개가 모두 보이면 성공이에요. 순서는 상관없어요.
+장치 파일 9개가 모두 보이면 성공. 순서는 상관없음.
 
 모듈 옵션(필요할 때만):
 
@@ -291,13 +291,13 @@ cat /proc/interrupts | grep -E "button|encoder"     # 누를 때·돌릴 때 숫
 sudo rmmod encoder button servo buzzer matrix lcd led shift595
 ```
 
-버튼·엔코더 모듈은 핀마다 인터럽트를 하나씩 받아요(button_start, button_adult, encoder_clk, encoder_dt, encoder_sw). dmesg에 "GPIO19 mapped to virq …"처럼 핀 5개가 찍혀요.
+버튼·엔코더 모듈은 핀마다 인터럽트를 하나씩 받음(button_start, button_adult, encoder_clk, encoder_dt, encoder_sw). dmesg에 "GPIO19 mapped to virq …"처럼 핀 5개가 찍힘.
 
 ---
 
 ## 7. 장치별 테스트
 
-모듈을 올린 뒤, 장치 하나씩 테스트 프로그램으로 확인해요.
+모듈을 올린 뒤, 장치 하나씩 테스트 프로그램으로 확인함.
 
 ```bash
 cd ~/ES-Project-safe/tests/<장치이름>
@@ -315,8 +315,8 @@ sudo ./<장치이름>test
 | buttontest | 누를 때마다 START/ADULT와 누적 횟수 출력 (한 번 누르면 1씩만 올라야 함) |
 | encodertest | 돌리면 g가 1~9를 돌고, 누르면 PUSH |
 
-- 서보 테스트는 아직 main에 없고 dev/servo/test 브랜치에 있어요.
-- **게임을 돌리기 전에 테스트 프로그램은 모두 끄세요.** buzzer·servo는 한 프로그램만 열 수 있어요. button·encoder는 같이 읽으면 이벤트를 나눠 가져가요.
+- 서보 테스트는 아직 main에 없고 dev/servo/test 브랜치에 있음.
+- **게임을 돌리기 전에 테스트 프로그램은 모두 끌 것.** buzzer·servo는 한 프로그램만 열 수 있음. button·encoder는 같이 읽으면 이벤트를 나눠 가져감.
 
 ---
 
@@ -332,7 +332,7 @@ make
 ./safe_game --sim
 ```
 
-콘솔에 LCD 두 개, 7세그, LED, 매트릭스 상태가 그림으로 찍혀요. 기록은 `./sim_logs`에 쌓여요.
+콘솔에 LCD 두 개, 7세그, LED, 매트릭스 상태가 그림으로 찍힘. 기록은 `./sim_logs`에 쌓임.
 
 | 키 | 장치 대신 |
 |---|---|
@@ -343,7 +343,7 @@ make
 | m | 어른 버튼 |
 | q | 종료 |
 
-맥북에서도 돌려 볼 수 있어요: `cc -O2 -pthread -o safe_game safe_game.c && ./safe_game --sim`
+맥북에서도 돌려 볼 수 있음: `cc -O2 -pthread -o safe_game safe_game.c && ./safe_game --sim`
 
 ### 8-2. 실제 장치로
 
@@ -362,10 +362,10 @@ sudo ./safe_game -v
 | --seed N | 문제를 매번 똑같이 (시험용) |
 | --quiet-tick | 다이얼 돌릴 때 틱 소리 끄기 |
 
-- 열리지 않는 장치는 "skip /dev/…"만 찍고 나머지로 계속 돌아가요. 모듈을 하나씩 올리며 맞춰 봐도 돼요.
-- 터미널에서 실행하면 실제 모드에서도 위 키보드 키가 같이 동작해요. 엔코더가 아직 없어도 진행할 수 있어요.
-- 답을 미리 알고 싶으면 뒤 LCD(어른용)나 -v 콘솔의 "PW 3719"를 보면 돼요.
-- **항상 sudo로 실행하세요.** sudo로 만든 기록 파일과 판 번호 파일(.session)은 root 소유가 돼요. 그 뒤에 sudo 없이 실행하면 기록을 못 쓰고 판 번호가 다시 앞 번호부터 나와요.
+- 열리지 않는 장치는 "skip /dev/…"만 찍고 나머지로 계속 돌아감. 모듈을 하나씩 올리며 맞춰 봐도 됨.
+- 터미널에서 실행하면 실제 모드에서도 위 키보드 키가 같이 동작함. 엔코더가 아직 없어도 진행할 수 있음.
+- 답을 미리 알고 싶으면 뒤 LCD(어른용)나 -v 콘솔의 "PW 3719"를 보면 됨.
+- **항상 sudo로 실행할 것.** sudo로 만든 기록 파일과 판 번호 파일(.session)은 root 소유가 됨. 그 뒤에 sudo 없이 실행하면 기록을 못 쓰고 판 번호가 다시 앞 번호부터 나옴.
 
 ### 8-3. 기록 확인
 
@@ -373,7 +373,7 @@ sudo ./safe_game -v
 tail -f /var/lib/safe/logs/$(date +%F).jsonl
 ```
 
-한 판에 이런 줄들이 쌓여요(형식: [app/llm/LOG_FORMAT.md](app/llm/LOG_FORMAT.md)).
+한 판에 이런 줄들이 쌓임(형식: [app/llm/LOG_FORMAT.md](app/llm/LOG_FORMAT.md)).
 
 ```
 {"v":1,"type":"session_start","ts":"2026-12-08T18:40:02+09:00","session":37,"difficulty":"EASY"}
@@ -401,7 +401,7 @@ wget -O EXAONE-4.0-1.2B-Q4_K_M.gguf \
   https://huggingface.co/LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF/resolve/main/EXAONE-4.0-1.2B-Q4_K_M.gguf
 ```
 
-빌드가 오래 걸리니 SSH가 끊겨도 계속되게 tmux 안에서 실행하세요.
+빌드가 오래 걸리니 SSH가 끊겨도 계속되게 tmux 안에서 실행할 것.
 
 ### 9-2. 설정
 
@@ -410,7 +410,7 @@ cd ~/ES-Project-safe/app/llm
 cp config.example.json config.json
 ```
 
-라즈베리 파이 4에서는 7일 요약이 2~3분 걸려서 `llm_timeout_sec`을 400으로 올려 두는 걸 추천해요.
+라즈베리 파이 4에서는 7일 요약이 2~3분 걸려서 `llm_timeout_sec`을 400으로 올려 두는 걸 추천함.
 
 ### 9-3. 실행
 
@@ -444,7 +444,7 @@ python3 -m safe_llm ask "요즘 뺄셈은 어때?"
 - **같은 와이파이:** http://파이IP:8000 (`hostname -I`로 확인)
 - API만 보기: http://파이IP:8000/api/stats?period=week
 
-> 참고: 부모 웹 화면(app/llm/web/index.html)과 그 화면을 보내 주는 api.py 변경은 아직 main에 올라가지 않았어요. 지금 main의 safe_llm은 /api/... 만 응답하고 / 에는 {"error":"없는 주소"}를 돌려줘요. web 폴더가 올라간 뒤에는 / 에서 웹 화면이 열려요.
+> 참고: 부모 웹 화면(app/llm/web/index.html)과 그 화면을 보내 주는 api.py 변경은 아직 main에 올라가지 않음. 지금 main의 safe_llm은 /api/... 만 응답하고 / 에는 {"error":"없는 주소"}를 돌려줌. web 폴더가 올라간 뒤에는 / 에서 웹 화면이 열림.
 
 ### 9-5. 라즈베리 파이 4 실측 (방열판 없음, -t 4)
 
@@ -454,7 +454,7 @@ python3 -m safe_llm ask "요즘 뺄셈은 어때?"
 | 7일 요약 생성 | 105~182초 |
 | CPU 온도 | 요약 생성 중 최고 75.4°C, 스로틀링 없음(80°C부터) |
 
-그래서 **요약은 밤에 미리 만들어 두고(nightly), 낮에는 저장된 요약을 보여 줘요.** 방열판과 팬을 달면 온도가 크게 내려가요. CPU 위에 얼음은 올리지 마세요. 물방울이 맺혀 합선될 수 있어요.
+그래서 **요약은 밤에 미리 만들어 두고(nightly), 낮에는 저장된 요약을 보여 줌.** 방열판과 팬을 달면 온도가 크게 내려감. CPU 위에 얼음은 올리지 말 것. 물방울이 맺혀 합선될 수 있음.
 
 ```bash
 vcgencmd measure_temp
@@ -463,7 +463,7 @@ vcgencmd get_throttled     # 0x0 이면 스로틀링 없음
 
 ### 9-6. 부팅할 때 자동 실행 (선택)
 
-deploy 폴더의 서비스 파일은 사용자 pi, 경로 /home/pi 기준이에요. 우리 파이에 맞게 바꾼 뒤 등록해요.
+deploy 폴더의 서비스 파일은 사용자 pi, 경로 /home/pi 기준임. 우리 파이에 맞게 바꾼 뒤 등록함.
 
 ```bash
 cd ~/ES-Project-safe/app/llm/deploy
@@ -473,7 +473,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now llama-server safe-llm safe-llm-nightly.timer
 ```
 
-nightly 요약은 매일 21:30에 만들어져요. LLM 서버는 우선순위를 낮춰(Nice=10) 게임 입력과 매트릭스 표시가 끊기지 않게 했어요.
+nightly 요약은 매일 21:30에 만들어짐. LLM 서버는 우선순위를 낮춰(Nice=10) 게임 입력과 매트릭스 표시가 끊기지 않게 했음.
 
 ---
 
