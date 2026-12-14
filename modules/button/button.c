@@ -4,6 +4,8 @@
 #include <linux/fs.h>
 #include <linux/init.h>
 #include <linux/interrupt.h>
+#include <linux/irq.h>
+#include <linux/irqdomain.h>
 #include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -35,14 +37,16 @@
 static int major;
 static struct class *cls;
 
-/* Mapped irq num */
-static int gpio_virq = -1;
+/* 버튼 두 개: 0 = 시작, 1 = 어른용 */
+static const int btn_gpio[2] = { START_GPIO, ADULT_GPIO };
+static const uint8_t btn_code[2] = { BTN_START, BTN_ADULT };
+
+/* 핀마다 받은 인터럽트 번호. -1 = 아직 없음 */
+static int btn_virq[2] = { -1, -1 };
 
 /* Covers GPIO pin 19, 20 */
 static volatile uint32_t *gpsel1;   /* GPIO19의 모드 */
 static volatile uint32_t *gpsel2;   /* GPIO20의 모드 */
-static volatile uint32_t *gpfen0;
-static volatile uint32_t *gpeds0;
 
 /* Button event wait queue: 값 = 링 버퍼에 쌓인 눌림 수 */
 static struct semaphore my_semaphore;
@@ -123,66 +127,90 @@ static void button_pressed(int idx, uint8_t btn) {
     up(&my_semaphore);
 }
 
+/*
+ * 핀 하나에 인터럽트 하나. dev에는 btn_code[idx]의 주소가 들어 있어서 어느 버튼인지 바로 안다.
+ * 이벤트 비트(GPEDS) 지우기는 pinctrl 드라이버가 이 핸들러를 부르기 전에 해 준다.
+ */
 static irqreturn_t button_irq_handler(int irq, void *dev) {
-    uint32_t events;
+    int idx = (const uint8_t *)dev - btn_code;
 
-    /* GPIO19, GPIO20에서 생긴 이벤트만 본다 */
-    events = *gpeds0 & ((0x1 << START_GPIO) | (0x1 << ADULT_GPIO));
-    if (!events)
-        return IRQ_NONE;    /* 우리 버튼이 아니다 (같은 선을 쓰는 다른 드라이버의 것) */
-
-    /*
-     * clear event status to prevent this handler
-     * from being called again. bit is cleared by writing a '1'
-     * to the relevant bit
-     */
-    *gpeds0 = events;
-
-    if (events & (0x1 << START_GPIO))
-        button_pressed(0, BTN_START);
-    if (events & (0x1 << ADULT_GPIO))
-        button_pressed(1, BTN_ADULT);
-
+    button_pressed(idx, btn_code[idx]);
     return IRQ_HANDLED;
 }
 
-static int register_handler_gpio(irqreturn_t (*handler)(int, void *), char *handler_name) {
-    int ret, virq;
-    struct device_node *gpio_node;
+/*
+ * GPIO 핀 하나의 인터럽트 번호를 받는다.
+ *
+ * 예전 방식(of_irq_get(gpio 노드, 0) = GPIO 0~27이 같이 쓰는 뱅크 인터럽트)은
+ * pinctrl-bcm2835 드라이버가 체인 핸들러로 이미 쓰고 있어서 request_irq가 -EINVAL을 돌려준다.
+ * (insmod의 "Invalid parameters"가 이것)
+ * 그래서 pinctrl이 핀마다 나눠 주는 인터럽트를 받는다.
+ * 디바이스 트리에서 interrupts = <핀번호 타입>으로 쓰는 것과 같은 방법이다.
+ * 타입(하강 에지 등)을 주면 pinctrl이 GPFEN/GPREN도 알아서 켜고 끈다.
+ */
+static int map_gpio_irq(int pin, unsigned int type) {
+    struct device_node *np;
+    struct irq_fwspec fwspec = { 0 };
+    int virq;
 
-    gpio_node = of_find_compatible_node(NULL, NULL, GPIO_INTC_NAME);
-    if (!gpio_node) {
+    np = of_find_compatible_node(NULL, NULL, GPIO_INTC_NAME);
+    if (!np) {
         pr_err("failed to find %s node!\n", GPIO_INTC_NAME);
         return -ENODEV;
     }
 
-    virq = of_irq_get(gpio_node, 0);
+    fwspec.fwnode = of_fwnode_handle(np);
+    fwspec.param_count = 2;
+    fwspec.param[0] = pin;      /* GPIO 번호 */
+    fwspec.param[1] = type;     /* IRQ_TYPE_EDGE_FALLING 등 */
+
+    virq = irq_create_fwspec_mapping(&fwspec);
+    of_node_put(np);
+
     if (virq <= 0) {
-        pr_err("failed to map GPIO Bank 0 irq\n");
-        return -EINVAL;
-    } else {
-        pr_info("GPIO Bank 0 virq mapped to: %d\n", virq);
-    }
-
-    /*
-     * IRQF_SHARED: GPIO 0~27은 인터럽트 선 하나를 같이 쓴다.
-     * 엔코더 드라이버도 같은 선에 핸들러를 등록하므로 둘 다 이 플래그가 필요하다.
-     */
-    ret = request_irq(virq, handler, IRQF_SHARED, handler_name, &my_semaphore);
-    if (ret) {
-        pr_err("Error %d register irq %d\n", ret, virq);
+        pr_err("GPIO%d: failed to map irq\n", pin);
         return -EINVAL;
     }
-
+    pr_info("GPIO%d mapped to virq %d\n", pin, virq);
     return virq;
 }
 
-static void unregister_handler_gpio(int virq) {
-    /* GPIO IRQ disable */
-    free_irq(virq, &my_semaphore);
+static void free_button_irqs(void) {
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        if (btn_virq[i] > 0)
+            free_irq(btn_virq[i], (void *)&btn_code[i]);
+        btn_virq[i] = -1;
+    }
+}
+
+/* 두 버튼 모두 하강 에지(눌림)에서 인터럽트를 받는다 */
+static int request_button_irqs(void) {
+    static const char *names[2] = { "button_start", "button_adult" };
+    int i, virq, ret;
+
+    for (i = 0; i < 2; i++) {
+        virq = map_gpio_irq(btn_gpio[i], IRQ_TYPE_EDGE_FALLING);
+        if (virq < 0) {
+            free_button_irqs();
+            return virq;
+        }
+
+        ret = request_irq(virq, button_irq_handler, IRQF_TRIGGER_FALLING, names[i], (void *)&btn_code[i]);
+        if (ret) {
+            pr_err("Error %d register irq %d (GPIO%d)\n", ret, virq, btn_gpio[i]);
+            free_button_irqs();
+            return ret;
+        }
+        btn_virq[i] = virq;
+    }
+    return 0;
 }
 
 static int __init button_init(void) {
+    int ret;
+
     /* device file creation code */
     major = register_chrdev(0, DEVICE_NAME, &button_fops);
     if (major < 0) {
@@ -199,30 +227,23 @@ static int __init button_init(void) {
     /* gpio remap */
     gpsel1 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x04, 4);
     gpsel2 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x08, 4);
-    gpfen0 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x58, 4);
-    gpeds0 = (uint32_t *)ioremap(GPIO_BASE_ADDR + 0x40, 4);
 
     /* GPIO19, GPIO20 set to INPUT */
     *gpsel1 = (*gpsel1) & ~(0x7 << 27);
     *gpsel2 = (*gpsel2) & ~(0x7 << 0);
-
-    /* GPEDS19, GPEDS20 clear events */
-    *gpeds0 = (0x1 << START_GPIO) | (0x1 << ADULT_GPIO);
 
     /* IRQ wait queue init */
     sema_init(&my_semaphore, 0);
     last_irq[0] = jiffies - msecs_to_jiffies(DEBOUNCE_MS);
     last_irq[1] = last_irq[0];
 
-    /* GPIO IRQ register handler */
-    gpio_virq = register_handler_gpio(button_irq_handler, "button_irq");
-    if (gpio_virq < 0) {
-        pr_err("module cannot be initialized");
+    /* GPIO IRQ register handler (핀마다 하나, 에지 감지는 pinctrl이 켠다) */
+    ret = request_button_irqs();
+    if (ret) {
+        pr_err("module cannot be initialized (%d)\n", ret);
 
         iounmap(gpsel1);
         iounmap(gpsel2);
-        iounmap(gpfen0);
-        iounmap(gpeds0);
 
         /* device release code */
         device_destroy(cls, MKDEV(major, 0));
@@ -230,21 +251,15 @@ static int __init button_init(void) {
 
         /* unregister the device */
         unregister_chrdev(major, DEVICE_NAME);
-        return -EINVAL;
+        return ret;
     }
-
-    /* GPFEN19, GPFEN20 set: 하강 에지 감지 시작 */
-    *gpfen0 |= (0x1 << START_GPIO) | (0x1 << ADULT_GPIO);
 
     return 0;
 }
 
 static void __exit button_exit(void) {
-    /* 하강 에지 감지를 끈다 */
-    *gpfen0 &= ~((0x1 << START_GPIO) | (0x1 << ADULT_GPIO));
-
-    /* unregister virq and handler */
-    unregister_handler_gpio(gpio_virq);
+    /* 인터럽트를 돌려준다. 에지 감지는 pinctrl이 끈다 */
+    free_button_irqs();
 
     /* device release code */
     device_destroy(cls, MKDEV(major, 0));
@@ -256,8 +271,6 @@ static void __exit button_exit(void) {
     /* gpio code */
     iounmap(gpsel1);
     iounmap(gpsel2);
-    iounmap(gpfen0);
-    iounmap(gpeds0);
 }
 
 module_init(button_init);
