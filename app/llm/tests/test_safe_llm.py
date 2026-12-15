@@ -171,6 +171,14 @@ class ApiTest(Base):
         with urllib.request.urlopen(req, timeout=10) as r:
             self.assertEqual(json.loads(r.read())["type"], "answer")
 
+    def test_web_page(self):
+        with urllib.request.urlopen(self.base + "/", timeout=10) as r:
+            self.assertIn("text/html", r.headers["Content-Type"])
+            self.assertIn("간식 금고 기록", r.read().decode("utf-8"))
+        with self.assertRaises(urllib.error.HTTPError) as cm:   # web 폴더 밖은 못 읽음
+            urllib.request.urlopen(self.base + "/web/../safe_llm/api.py", timeout=10)
+        self.assertEqual(cm.exception.code, 404)
+
     def test_errors(self):
         for path, code in (("/api/nope", 404), ("/api/stats?period=month", 400)):
             with self.assertRaises(urllib.error.HTTPError) as cm:

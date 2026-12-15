@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>간식 금고 기록</title>
+<meta name="theme-color" content="#2b1d1a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=IBM+Plex+Sans+KR:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/*
+  부모용 화면. safe_llm API(같은 라즈베리 파이)를 불러 기록을 보여 준다.
+  디자인: 금고에 실제로 달린 부품(7세그먼트, 거리 LED, 브레드보드)을 화면 언어로 쓴다.
+  큰 숫자는 금고의 7세그와 같은 모양, 비율은 거리 LED 8개처럼 켜지는 점으로 보여 준다.
+*/
+:root {
+  --board: #eceee8;      /* 브레드보드 바탕 */
+  --paper: #fbfbf7;      /* 내용 바탕 */
+  --ink: #1d2830;
+  --muted: #5b6870;
+  --line: #d5d9d2;
+  --plate: #2b1d1a;      /* 7세그 모듈 몸체 */
+  --led: #ff4a3d;        /* 켜진 세그먼트 */
+  --led-off: #3b2723;    /* 꺼진 세그먼트 */
+  --rail-red: #d4463e;   /* 전원 레일 + */
+  --rail-blue: #2f6db3;  /* 전원 레일 -, 누를 수 있는 것 */
+  --green: #16845a;      /* 정답 LED */
+  --yellow: #c9930f;     /* 힌트 LED */
+  --r: 10px;
+  --font: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --display: "Do Hyeon", var(--font);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; color: var(--ink); font-family: var(--font); font-size: 16px; line-height: 1.6;
+  background-color: var(--board);
+  /* 브레드보드 구멍 무늬 */
+  background-image: radial-gradient(circle, #d8dbd3 1.4px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+.wrap { max-width: 560px; margin: 0 auto; padding: 16px 16px 48px; }
+
+/* 머리 */
+header { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-family: var(--display); font-weight: 400; font-size: 32px; line-height: 1.1; margin: 4px 0 0; letter-spacing: -0.5px; }
+.conn { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #aab2ac; display: inline-block; }
+.dot.on { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.dot.off { background: var(--rail-red); }
+
+.controls { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 16px 0 12px; flex-wrap: wrap; }
+.datenav { display: flex; align-items: center; gap: 4px; }
+.datenav output { font-weight: 600; min-width: 7.5em; text-align: center; }
+button, .btn {
+  font: inherit; color: inherit; border: 1.5px solid var(--ink); background: var(--paper);
+  border-radius: 999px; padding: 6px 14px; cursor: pointer; min-height: 40px;
+}
+button:hover { background: #fff; }
+button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--rail-blue); outline-offset: 2px; }
+button[disabled] { opacity: .4; cursor: default; }
+.icon-btn { width: 40px; padding: 0; }
+.seg-toggle { display: inline-flex; border: 1.5px solid var(--ink); border-radius: 999px; overflow: hidden; }
+.seg-toggle button { border: 0; border-radius: 0; min-width: 76px; }
+.seg-toggle button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+/* 7세그 패널: 이 화면의 중심 */
+.plate {
+  background: var(--plate); color: #f3d9d3; border-radius: 14px; padding: 18px 16px 14px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  box-shadow: inset 0 0 0 2px #3c2925;
+}
+.readout { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.digits { display: flex; align-items: flex-end; gap: 2px; height: 46px; }
+.digits svg { height: 46px; width: auto; display: block; }
+.digits .unit { font-family: var(--display); font-size: 17px; color: var(--led); line-height: 1; padding: 0 0 1px 2px; }
+.readout .label { font-size: 13px; color: #d9b8b0; }
+.plate .note { grid-column: 1 / -1; font-size: 12px; color: #b9958c; text-align: center; margin-top: 2px; min-height: 1em; }
+
+section { margin-top: 28px; }
+h2 { font-family: var(--display); font-weight: 400; font-size: 23px; margin: 0 0 10px; line-height: 1.2; }
+/* 섹션 구분: 브레드보드 전원 레일 두 줄 */
+section + section::before, .plate + section::before {
+  content: ""; display: block; height: 7px; margin: 0 0 20px;
+  border-top: 2px solid var(--rail-red); border-bottom: 2px solid var(--rail-blue); opacity: .55;
+}
+.paper { background: var(--paper); border-radius: var(--r); padding: 16px; border: 1px solid var(--line); }
+
+.summary p { margin: 0; font-size: 17px; line-height: 1.75; }
+.source { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.muted { color: var(--muted); }
+
+/* 7일 그래프 */
+.chart svg { width: 100%; height: auto; display: block; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+/* 종류별: 거리 LED 8개 */
+.kinds { display: grid; gap: 14px; }
+.kind { display: grid; grid-template-columns: 4.2em 1fr; align-items: center; gap: 10px; }
+.kind .name { font-family: var(--display); font-size: 20px; }
+.leds { display: flex; gap: 5px; }
+.leds span { width: 16px; height: 16px; border-radius: 50%; background: #e3d6d2; border: 1px solid #cbb8b3; }
+.leds span.on { background: var(--led); border-color: #c3271c; box-shadow: 0 0 6px rgba(255, 74, 61, .55); }
+.kind .meta { grid-column: 2; font-size: 14px; color: var(--muted); margin-top: -4px; }
+
+.hard { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.hard li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.hard .expr { font-family: var(--display); font-size: 24px; letter-spacing: 1px; }
+
+/* 물어보기 */
+form.ask { display: flex; gap: 8px; }
+form.ask input {
+  flex: 1; min-width: 0; font: inherit; padding: 8px 14px; border-radius: 999px; border: 1.5px solid var(--ink);
+  background: var(--paper); min-height: 44px;
+}
+form.ask button { background: var(--ink); color: var(--paper); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.chips button { font-size: 14px; min-height: 34px; padding: 4px 12px; border-color: var(--line); background: var(--paper); }
+.answers { margin-top: 14px; display: grid; gap: 12px; }
+.qa .q { font-weight: 600; }
+.qa .a { margin-top: 4px; padding: 12px 14px; border-left: 4px solid var(--green); background: var(--paper); border-radius: 0 var(--r) var(--r) 0; }
+.qa .a.wait { border-left-color: var(--yellow); color: var(--muted); }
+.qa .a.err { border-left-color: var(--rail-red); }
+
+/* 원본 기록 */
+details summary { cursor: pointer; font-weight: 600; min-height: 40px; display: flex; align-items: center; }
+.table-wrap { overflow-x: auto; margin-top: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; background: var(--paper); }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-weight: 600; color: var(--muted); }
+td.ok { color: var(--green); font-weight: 600; }
+td.no { color: var(--rail-red); }
+
+.empty { padding: 18px 16px; background: var(--paper); border-radius: var(--r); border: 1px dashed #b9c0b8; color: var(--muted); }
+.error { padding: 14px 16px; background: #fff3f1; border: 1.5px solid var(--rail-red); border-radius: var(--r); margin-top: 16px; }
+.error p { margin: 0 0 8px; }
+.setting { display: flex; gap: 8px; flex-wrap: wrap; }
+.setting input { flex: 1; min-width: 12em; font: inherit; padding: 6px 12px; border-radius: 8px; border: 1.5px solid var(--ink); }
+footer { margin-top: 36px; font-size: 13px; color: var(--muted); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .plate .digits svg .lit { transition: fill .35s ease; }
+}
+@media (max-width: 380px) {
+  .digits, .digits svg { height: 36px; }
+  .plate { padding: 14px 10px 12px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>간식 금고 기록</h1>
+    <span class="conn" id="conn"><span class="dot" id="connDot"></span><span id="connText">금고에 연결하는 중</span></span>
+  </header>
+
+  <div class="controls">
+    <div class="datenav">
+      <button class="icon-btn" id="prev" aria-label="전날">&#8249;</button>
+      <output id="dateLabel" aria-live="polite"></output>
+      <button class="icon-btn" id="next" aria-label="다음 날">&#8250;</button>
+    </div>
+    <div class="seg-toggle" role="group" aria-label="기간">
+      <button id="pDay" aria-pressed="true">하루</button>
+      <button id="pWeek" aria-pressed="false">최근 7일</button>
+    </div>
+  </div>
+
+  <div id="errorBox" hidden class="error" role="alert">
+    <p id="errorText"></p>
+    <div class="setting">
+      <input id="apiInput" placeholder="금고 주소 (예: http://192.168.0.20:8000)" aria-label="금고 주소">
+      <button id="apiSave">이 주소로 연결</button>
+    </div>
+  </div>
+
+  <div class="plate" id="plate" aria-label="요약 숫자">
+    <div class="readout"><div class="digits" id="dSnack"></div><div class="label">간식 (금고 열림)</div></div>
+    <div class="readout"><div class="digits" id="dRate"></div><div class="label">한 번에 맞힘</div></div>
+    <div class="readout"><div class="digits" id="dTime"></div><div class="label">평균 풀이 시간</div></div>
+    <div class="note" id="plateNote"></div>
+  </div>
+
+  <section class="summary" aria-labelledby="hSummary">
+    <h2 id="hSummary">금고가 정리한 기록</h2>
+    <div class="paper"><p id="summaryText" class="muted">기록을 불러오는 중이에요.</p>
+      <div class="source" id="summarySource"></div></div>
+  </section>
+
+  <section class="chart" aria-labelledby="hChart">
+    <h2 id="hChart">날마다 한 번에 맞힌 비율</h2>
+    <div class="paper"><div id="chart"></div>
+      <div class="legend"><span><i style="background:var(--led)"></i>한 번에 맞힌 비율</span><span><i style="background:var(--green);border-radius:50%"></i>간식 1번</span></div></div>
+  </section>
+
+  <section aria-labelledby="hKinds">
+    <h2 id="hKinds">문제 종류별</h2>
+    <div class="kinds" id="kinds"></div>
+  </section>
+
+  <section aria-labelledby="hHard">
+    <h2 id="hHard">오래 걸린 문제</h2>
+    <ul class="hard" id="hard"></ul>
+  </section>
+
+  <section aria-labelledby="hAsk">
+    <h2 id="hAsk">물어보기</h2>
+    <form class="ask" id="askForm">
+      <input id="askInput" maxlength="200" placeholder="예: 요즘 뺄셈은 어때?" aria-label="질문" autocomplete="off">
+      <button type="submit">물어보기</button>
+    </form>
+    <div class="chips" id="chips"></div>
+    <div class="answers" id="answers" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <details id="rawBox">
+      <summary>이날 푼 문제 전체 보기</summary>
+      <div class="table-wrap" id="raw"></div>
+    </details>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- 연결 주소 ----------
+   파이에서 열면 같은 주소(빈 문자열)로 API를 부른다.
+   PC에 파일로 열었다면 ?api=http://파이주소:8000 또는 화면의 주소 입력칸을 쓴다. */
+function loadApi() {
+  const q = new URLSearchParams(location.search).get("api");
+  if (q) return q.replace(/\/$/, "");
+  try { const s = localStorage.getItem("safeApi"); if (s) return s; } catch (e) {}
+  return location.protocol.startsWith("http") ? "" : "http://raspberrypi.local:8000";
+}
+let API = loadApi();
+
+/* ---------- 상태 ---------- */
+const state = { date: new Date(), period: "day", token: 0 };
+const KIND_NAME = { add: "덧셈", sub: "뺄셈", seq: "수열" };
+
+const $ = (id) => document.getElementById(id);
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const md = (s) => { const [, m, d] = s.split("-"); return `${+m}월 ${+d}일`; };
+const isToday = (d) => iso(d) === iso(new Date());
+
+async function api(path, opts) {
+  const r = await fetch(API + path, opts);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  return body;
+}
+
+/* ---------- 7세그먼트 숫자 ----------
+   금고의 shift595test.c와 같은 비트 표: bit0=a … bit6=g */
+const SEG = { "0": 0x3f, "1": 0x06, "2": 0x5b, "3": 0x4f, "4": 0x66, "5": 0x6d, "6": 0x7d, "7": 0x07, "8": 0x7f, "9": 0x6f, "-": 0x40, " ": 0 };
+const SEG_SHAPES = [ // a b c d e f g (viewBox 0 0 40 70)
+  "M8 3h24l-4 6H12z", "M34 5l4 4v22l-4 3-4-4V11z", "M34 36l4 3v22l-4 4-4-6V40z",
+  "M12 61h16l4 6H8z", "M6 36l4 4v19l-4 6-4-4V39z", "M6 5l4 6v19l-4 4-4-3V9z", "M10 32h20l3 3-3 3H10l-3-3z",
+];
+function segDigit(ch, dot) {
+  const bits = SEG[ch] ?? 0;
+  const paths = SEG_SHAPES.map((d, i) =>
+    `<path d="${d}" fill="${bits & (1 << i) ? "var(--led)" : "var(--led-off)"}" class="${bits & (1 << i) ? "lit" : ""}"/>`).join("");
+  const dp = `<circle cx="44" cy="64" r="3.2" fill="${dot ? "var(--led)" : "var(--led-off)"}"/>`;
+  return `<svg viewBox="0 0 49 70" aria-hidden="true">${paths}${dp}</svg>`;
+}
+function setDigits(el, value, unit, width) {
+  // value: 숫자 또는 null. width: 자리 수 (앞을 꺼진 칸으로 채움)
+  let html = "", label;
+  if (value === null || value === undefined) {
+    html = segDigit("-") + segDigit("-");
+    label = "기록 없음";
+  } else {
+    const s = String(value);
+    const chars = [];
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === ".") { chars[chars.length - 1].dot = true; continue; }
+      chars.push({ ch: s[i], dot: false });
+    }
+    while (chars.length < (width || 0)) chars.unshift({ ch: " ", dot: false });
+    html = chars.map((c) => segDigit(c.ch, c.dot)).join("");
+    label = `${value}${unit || ""}`;
+  }
+  el.innerHTML = html + (unit ? `<span class="unit" aria-hidden="true">${unit}</span>` : "");
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", label);
+}
+
+/* ---------- 그리기 ---------- */
+function renderPlate(st) {
+  const none = st.sessions === 0;
+  setDigits($("dSnack"), none ? 0 : st.opened, "번", 1);
+  setDigits($("dRate"), none ? null : st.first_try_rate, "%", 2);
+  const t = st.avg_solve_sec;
+  setDigits($("dTime"), none || t === null ? null : (t >= 100 ? Math.round(t) : t), "초");
+  $("plateNote").textContent = none ? "이 기간에는 게임 기록이 없어요"
+    : `${st.sessions}판, ${st.questions}문제를 풀었어요`;
+}
+
+function renderSummaryLoading() {
+  $("summaryText").textContent = "금고 안의 AI가 문장을 정리하는 중이에요. 처음 만들 때는 1분쯤 걸릴 수 있어요.";
+  $("summaryText").className = "muted";
+  $("summarySource").textContent = "";
+}
+function renderSummary(s) {
+  $("summaryText").textContent = s.text;
+  $("summaryText").className = "";
+  const src = { llm: "숫자는 기록에서 그대로 가져오고, 문장은 금고 안의 AI가 다듬었어요.",
+                mixed: "숫자는 기록에서 그대로 가져왔어요. 일부 문장은 AI 대신 정해진 문장을 썼어요.",
+                template: "AI 없이 기록에서 바로 만든 문장이에요." }[s.source] || "";
+  $("summarySource").textContent = src;
+}
+
+function renderChart(daily) {
+  const W = 520, H = 200, padL = 44, padB = 34, padT = 26, n = daily.length;
+  const bw = (W - padL - 8) / n;
+  let g = "";
+  for (const y of [0, 50, 100]) {
+    const yy = padT + (H - padT - padB) * (1 - y / 100);
+    g += `<line x1="${padL}" x2="${W - 4}" y1="${yy}" y2="${yy}" stroke="#d5d9d2" stroke-dasharray="${y ? "3 4" : ""}"/>`;
+    g += `<text x="${padL - 6}" y="${yy + 4}" text-anchor="end" font-size="12" fill="#5b6870">${y}%</text>`;
+  }
+  daily.forEach((d, i) => {
+    const x = padL + i * bw + bw * 0.2, w = bw * 0.6;
+    const sel = d.date === iso(state.date);
+    if (d.first_try_rate !== null) {
+      const h = (H - padT - padB) * d.first_try_rate / 100;
+      g += `<rect x="${x}" y="${H - padB - h}" width="${w}" height="${Math.max(h, 2)}" rx="3" fill="var(--led)" opacity="${sel ? 1 : 0.55}"><title>${md(d.date)} ${d.first_try_rate}%</title></rect>`;
+      g += `<text x="${x + w / 2}" y="${H - padB - h - 6}" text-anchor="middle" font-size="12" fill="#1d2830">${d.first_try_rate}</text>`;
+    } else {
+      g += `<text x="${x + w / 2}" y="${H - padB - 6}" text-anchor="middle" font-size="12" fill="#9aa39d">–</text>`;
+    }
+    for (let k = 0; k < Math.min(d.opened, 4); k++) {
+      g += `<circle cx="${x + w / 2 - (Math.min(d.opened, 4) - 1) * 4.5 + k * 9}" cy="${padT - 12}" r="3.6" fill="var(--green)"/>`;
+    }
+    const [, m, dd] = d.date.split("-");
+    g += `<text x="${x + w / 2}" y="${H - 12}" text-anchor="middle" font-size="12" font-weight="${sel ? 700 : 400}" fill="${sel ? "#1d2830" : "#5b6870"}">${+m}/${+dd}</text>`;
+  });
+  const desc = daily.map((d) => `${md(d.date)} ${d.first_try_rate === null ? "기록 없음" : d.first_try_rate + "%"}, 간식 ${d.opened}번`).join(". ");
+  $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${desc}">${g}</svg>`;
+}
+
+function renderKinds(st) {
+  const box = $("kinds");
+  box.innerHTML = "";
+  const entries = Object.entries(st.by_kind || {}).filter(([, k]) => k.first_try_rate !== null);
+  if (!entries.length) { box.innerHTML = `<div class="empty">푼 문제가 없어요.</div>`; return; }
+  for (const [key, k] of entries) {
+    const lit = Math.round(k.first_try_rate / 12.5); // 거리 LED처럼 8칸
+    const row = document.createElement("div");
+    row.className = "kind";
+    row.innerHTML = `<div class="name"></div>
+      <div class="leds" role="img" aria-label="${k.first_try_rate}%">${Array.from({ length: 8 }, (_, i) => `<span class="${i < lit ? "on" : ""}"></span>`).join("")}</div>
+      <div class="meta"></div>`;
+    row.querySelector(".name").textContent = KIND_NAME[key] || k.name;
+    row.querySelector(".meta").textContent =
+      `${k.questions}문제 중 ${k.first_try_rate}%를 한 번에 맞힘` + (k.avg_solve_sec !== null ? `, 평균 ${k.avg_solve_sec}초` : "");
+    box.appendChild(row);
+  }
+}
+
+function renderHard(st) {
+  const ul = $("hard");
+  ul.innerHTML = "";
+  if (!st.hardest || !st.hardest.length) {
+    ul.innerHTML = `<li class="empty">${st.sessions ? "푼 문제를 모두 한 번에 맞혔어요." : "기록이 없어요."}</li>`;
+    return;
+  }
+  for (const h of st.hardest) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="expr"></span><span class="muted"></span>`;
+    li.querySelector(".expr").textContent = h.expr;
+    li.querySelector(".muted").textContent = `${h.attempts}번 만에 맞힘` + (h.solve_sec !== null ? `, ${h.solve_sec}초` : "");
+    ul.appendChild(li);
+  }
+}
+
+function renderRaw(records) {
+  const rows = records.filter((r) => r.type === "attempt");
+  const box = $("raw");
+  if (!rows.length) { box.innerHTML = `<div class="empty">이날은 푼 문제가 없어요.</div>`; return; }
+  const t = document.createElement("table");
+  t.innerHTML = `<thead><tr><th>시각</th><th>판</th><th>문제</th><th>정답</th><th>고른 답</th><th>결과</th><th>걸린 시간</th></tr></thead><tbody></tbody>`;
+  const tb = t.querySelector("tbody");
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    const cells = [r.ts.slice(11, 16), r.session, r.expr, r.answer, r.guess, r.correct ? "맞힘" : `${r.dist} 차이`, `${(r.elapsed_ms / 1000).toFixed(1)}초`];
+    cells.forEach((c, i) => {
+      const td = document.createElement("td");
+      td.textContent = c;
+      if (i === 5) td.className = r.correct ? "ok" : "no";
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  }
+  box.innerHTML = "";
+  box.appendChild(t);
+}
+
+/* ---------- 불러오기 ---------- */
+function showError(msg) {
+  $("errorText").textContent = msg;
+  $("apiInput").value = API || location.origin;
+  $("errorBox").hidden = false;
+}
+
+async function load() {
+  const token = ++state.token;
+  const date = iso(state.date);
+  $("dateLabel").textContent = (isToday(state.date) ? "오늘, " : "") + md(date);
+  $("next").disabled = isToday(state.date);
+  $("pDay").setAttribute("aria-pressed", state.period === "day");
+  $("pWeek").setAttribute("aria-pressed", state.period === "week");
+  $("hSummary").textContent = state.period === "day" ? "금고가 정리한 하루" : "금고가 정리한 7일";
+  renderSummaryLoading();
+
+  try {
+    const [stR, weekR, logR] = await Promise.all([
+      api(`/api/stats?period=${state.period}&date=${date}`),
+      api(`/api/stats?period=week&date=${date}`),
+      api(`/api/logs?date=${date}`),
+    ]);
+    if (token !== state.token) return;
+    $("errorBox").hidden = true;
+    const st = stR.stats;
+    renderPlate(st);
+    renderChart(weekR.stats.daily);
+    renderKinds(st);
+    renderHard(st);
+    renderRaw(logR.records);
+    if (st.sessions === 0) {
+      renderSummary({ text: state.period === "day" ? "이날은 게임 기록이 없어요. 아이가 금고 게임을 하면 여기에 쌓여요." : "최근 7일 동안 게임 기록이 없어요.", source: "" });
+      return;
+    }
+  } catch (e) {
+    if (token !== state.token) return;
+    setConn(false);
+    showError("금고에 연결하지 못했어요. 휴대폰이 금고와 같은 Wi-Fi에 있는지, 금고 전원이 켜져 있는지 확인하고 주소를 다시 넣어 주세요.");
+    $("summaryText").textContent = "연결되면 기록을 보여 드릴게요.";
+    return;
+  }
+
+  try {
+    const s = await api(`/api/summary?period=${state.period}&date=${date}`);
+    if (token === state.token) renderSummary(s);
+  } catch (e) {
+    if (token === state.token) renderSummary({ text: "요약을 만들지 못했어요. 위의 숫자와 아래 기록은 그대로 볼 수 있어요.", source: "" });
+  }
+}
+
+function setConn(ok, llmOn) {
+  $("connDot").className = "dot " + (ok ? "on" : "off");
+  $("connText").textContent = !ok ? "금고에 연결 안 됨" : llmOn ? "금고에 연결됨" : "연결됨 (AI 꺼짐, 기록만 보여요)";
+}
+async function checkHealth() {
+  try { const h = await api("/api/health"); setConn(true, h.llm); }
+  catch (e) { setConn(false); }
+}
+
+/* ---------- 물어보기 ---------- */
+const CHIPS = ["오늘 간식 몇 번 먹었어?", "뭘 제일 어려워해?", "전보다 나아졌어?", "요즘 뺄셈은 어때?"];
+function addAnswer(question) {
+  const item = document.createElement("div");
+  item.className = "qa";
+  item.innerHTML = `<div class="q"></div><div class="a wait">기록을 보고 답을 찾는 중이에요.</div>`;
+  item.querySelector(".q").textContent = question;
+  $("answers").prepend(item);
+  return item.querySelector(".a");
+}
+async function ask(question) {
+  question = question.trim();
+  if (!question) return;
+  const a = addAnswer(question);
+  try {
+    const r = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, date: iso(state.date) }) });
+    a.textContent = r.answer;
+    a.className = "a";
+  } catch (e) {
+    a.textContent = "답을 받지 못했어요. 금고 연결을 확인하고 다시 물어봐 주세요.";
+    a.className = "a err";
+  }
+}
+
+/* ---------- 이벤트 ---------- */
+$("prev").onclick = () => { state.date.setDate(state.date.getDate() - 1); load(); };
+$("next").onclick = () => { if (!isToday(state.date)) { state.date.setDate(state.date.getDate() + 1); load(); } };
+$("pDay").onclick = () => { state.period = "day"; load(); };
+$("pWeek").onclick = () => { state.period = "week"; load(); };
+$("askForm").onsubmit = (e) => { e.preventDefault(); ask($("askInput").value); $("askInput").value = ""; };
+$("apiSave").onclick = () => {
+  API = $("apiInput").value.trim().replace(/\/$/, "");
+  try { localStorage.setItem("safeApi", API); } catch (e) {}
+  checkHealth(); load();
+};
+for (const c of CHIPS) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = c;
+  b.onclick = () => ask(c);
+  $("chips").appendChild(b);
+}
+$("foot").textContent = "기록은 금고 안에만 저장되고 인터넷으로 나가지 않아요.";
+
+const d0 = new URLSearchParams(location.search).get("date");
+if (d0) { const [y, m, d] = d0.split("-").map(Number); state.date = new Date(y, m - 1, d); }
+if (new URLSearchParams(location.search).get("period") === "week") state.period = "week";
+checkHealth();
+load();
+</script>
+</body>
+</html>

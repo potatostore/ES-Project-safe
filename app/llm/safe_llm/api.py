@@ -1,5 +1,6 @@
 """HTTP JSON API. 휴대폰 웹, PC, 앱 어디서든 같은 Wi-Fi에서 부를 수 있다.
 
+GET  /                                         부모용 웹 화면 (web/index.html)
 GET  /api/health                              서버·LLM 상태
 GET  /api/logs?date=YYYY-MM-DD                그날 원본 기록 (표 그리기용)
 GET  /api/stats?period=day|week&date=...      통계 (그래프용, 빠름)
@@ -11,11 +12,17 @@ POST /api/ask   {"question": "...", "date": "YYYY-MM-DD"(선택)}   질문 답�
 
 import datetime as dt
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, llm, logs, qa, report, stats
+
+WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+WEB_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+             ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+             ".ico": "image/x-icon", ".json": "application/json"}
 
 # 파이에서 LLM 생성을 동시에 여러 개 돌리면 전부 느려지므로 한 번에 하나씩
 _llm_lock = threading.Lock()
@@ -46,6 +53,21 @@ def make_handler(cfg):
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_file(self, rel):
+            """web 폴더 안의 파일만 보낸다 (../ 로 밖을 읽지 못하게)."""
+            path = os.path.realpath(os.path.join(WEB_DIR, rel))
+            if not path.startswith(os.path.realpath(WEB_DIR) + os.sep) or not os.path.isfile(path):
+                self._send(404, {"error": "없는 파일"})
+                return
+            with open(path, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", WEB_TYPES.get(os.path.splitext(path)[1], "application/octet-stream"))
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_OPTIONS(self):
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
@@ -57,7 +79,11 @@ def make_handler(cfg):
             url = urlparse(self.path)
             q = parse_qs(url.query)
             try:
-                if url.path == "/api/health":
+                if url.path in ("/", "/index.html"):
+                    self._send_file("index.html")
+                elif url.path.startswith("/web/"):
+                    self._send_file(url.path[len("/web/"):])
+                elif url.path == "/api/health":
                     self._send(200, {"ok": True, "version": __version__, "llm": llm.health(cfg),
                                      "log_dir": cfg["log_dir"]})
                 elif url.path == "/api/logs":
