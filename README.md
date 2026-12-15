@@ -263,12 +263,8 @@ done
 ### 적재
 
 ```bash
-cd ~/ES-Project-safe/modules
-for m in shift595 led lcd matrix buzzer servo button encoder; do
-    sudo insmod $m/$m.ko || echo "FAILED: $m"
-done
-ls -l /dev/shift595 /dev/safe_led /dev/lcd0 /dev/lcd1 /dev/matrix /dev/buzzer /dev/servo /dev/button /dev/encoder
-dmesg | tail -40
+cd ~/ES-Project-safe
+./scripts/modules.sh
 ```
 
 장치 파일 9개가 모두 보이면 성공. 순서는 상관없음.
@@ -330,6 +326,7 @@ sudo ./<장치이름>test
 cd ~/ES-Project-safe/app/game
 make
 ./safe_game --sim
+# /var/lib/safe/logs에 로그를 남기고 싶은 실제 게임은 --sim 없이 실행
 ```
 
 콘솔에 LCD 두 개, 7세그, LED, 매트릭스 상태가 그림으로 찍힘. 기록은 `./sim_logs`에 쌓임.
@@ -415,6 +412,7 @@ cp config.example.json config.json
 ### 9-3. 실행
 
 ```bash
+# 방법 A) tmux 백그라운드 사용
 # 1) LLM 서버 (tmux 안에서, 백그라운드)
 tmux new -d -s llm '~/llm/llama.cpp/build/bin/llama-server -m ~/llm/EXAONE-4.0-1.2B-Q4_K_M.gguf --jinja -c 4096 -t 4 --host 127.0.0.1 --port 8080'
 curl http://127.0.0.1:8080/health          # 모델을 다 읽으면 {"status":"ok"}
@@ -427,7 +425,18 @@ python3 -m safe_llm sample --days 14
 python3 -m safe_llm nightly
 
 # 4) API + 웹 서버
-python3 -m safe_llm serve                   # 0.0.0.0:8000
+python3 -m safe_llm serve                   
+
+# 방법 B) terminal 창 2개 사용
+# 1) 한쪽 터미널에서 llama-server 띄우기
+~/llm/llama.cpp/build/bin/llama-server -m ~/llm/EXAONE-4.0-1.2B-Q4_K_M.gguf —jinja -c 4096 -t 4 —host 127.0.0.1 —port 8080
+
+# 2) 다른쪽 터미널에서 llm-server 띄우기
+cd ~/ES-Project-safe/app/llm
+python3 -m safe_llm serve
+
+# 이후 라즈베리파이 ip를 통해 확인
+# ex) http://<rasp_ip>:8000
 ```
 
 명령줄로 바로 보기:
