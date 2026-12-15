@@ -429,7 +429,7 @@ python3 -m safe_llm serve
 
 # 방법 B) terminal 창 2개 사용
 # 1) 한쪽 터미널에서 llama-server 띄우기
-~/llm/llama.cpp/build/bin/llama-server -m ~/llm/EXAONE-4.0-1.2B-Q4_K_M.gguf —jinja -c 4096 -t 4 —host 127.0.0.1 —port 8080
+~/llm/llama.cpp/build/bin/llama-server -m ~/llm/EXAONE-4.0-1.2B-Q4_K_M.gguf --jinja -c 4096 -t 4 --host 127.0.0.1 --port 8080
 
 # 2) 다른쪽 터미널에서 llm-server 띄우기
 cd ~/ES-Project-safe/app/llm
